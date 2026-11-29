@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aliakseiz/go-mysqldump/v2"
 	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/mysqldump"
 	"github.com/axllent/ssbak/internal/utils"
 	"github.com/go-sql-driver/mysql"
 	"github.com/klauspost/compress/zstd"
