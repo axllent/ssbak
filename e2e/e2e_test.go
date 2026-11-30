@@ -169,6 +169,8 @@ type scenario struct {
 	// restrictedRestore restores as a user that only has privileges on the
 	// test database, as on a typical shared host, rather than as root.
 	restrictedRestore bool
+	// wantSaveOutput, when set, must appear in the output of "ssbak save".
+	wantSaveOutput string
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
@@ -197,6 +199,16 @@ func TestRoundTripTypes(t *testing.T) {
 			runScenario(t, cfg, scenario{seeds: []string{"types_" + name + ".sql"}})
 		})
 	}
+}
+
+// TestRoundTripWithObjects checks a database containing a trigger, stored
+// routines and an event. ssbak does not include those in a snapshot, so it must
+// say so when saving, and the tables, rows and views must still restore.
+func TestRoundTripWithObjects(t *testing.T) {
+	runScenario(t, loadDBConfig(t), scenario{
+		seeds:          []string{"objects.sql"},
+		wantSaveOutput: "Warning: the database contains 1 trigger, 2 stored routines, 1 event.",
+	})
 }
 
 // TestRoundTripLargeData covers many rows (split across INSERT statements) and
@@ -307,7 +319,10 @@ func runScenario(t *testing.T, cfg dbConfig, sc scenario) {
 
 	// Save.
 	sspak := filepath.Join(t.TempDir(), "backup.sspak")
-	ssbak(t, append(append(append([]string{"save", "--verbose"}, flags...), sc.saveFlags...), site, sspak)...)
+	saveOut := ssbak(t, append(append(append([]string{"save", "--verbose"}, flags...), sc.saveFlags...), site, sspak)...)
+	if sc.wantSaveOutput != "" {
+		assert.Contains(t, saveOut, sc.wantSaveOutput)
+	}
 
 	ext := "gz"
 	if slices.Contains(sc.saveFlags, "--zstd") {
