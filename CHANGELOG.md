@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.4.0]
+
+- Fix restoring databases with generated columns (such as `IsFolder` in the Silverstripe 6.3 `File` tables) on MySQL, which failed with error 3105 (#44). Snapshots created with earlier versions still fail to restore on MySQL and must be saved again
+- Warn when saving a database that contains triggers, stored routines or events, as these are not included in a snapshot
+- Bring the SQL dump library into the repository (`internal/mysqldump`)
+- Test against MySQL 8.4 & 9.7 and MariaDB 10.11, 11.4, 11.8 & 12.3, including saving on one server and restoring on another
+- Document the supported databases and limitations in the README
+- Update Go dependencies
+
 ## [1.3.3]
 
 - Allow `--db=false` / `--assets=false` and skip `.env` for assets-only save & load (#43)
