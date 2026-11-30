@@ -169,6 +169,8 @@ type scenario struct {
 	// restrictedRestore restores as a user that only has privileges on the
 	// test database, as on a typical shared host, rather than as root.
 	restrictedRestore bool
+	// wantSaveOutput, when set, must appear in the output of "ssbak save".
+	wantSaveOutput string
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
@@ -192,11 +194,21 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 func TestRoundTripTypes(t *testing.T) {
 	cfg := loadDBConfig(t)
 
-	for _, name := range []string{"numeric", "temporal", "text_binary", "bit", "json", "spatial"} {
+	for _, name := range []string{"numeric", "temporal", "text_binary", "bit", "json", "spatial", "generated", "defaults"} {
 		t.Run(name, func(t *testing.T) {
 			runScenario(t, cfg, scenario{seeds: []string{"types_" + name + ".sql"}})
 		})
 	}
+}
+
+// TestRoundTripWithObjects checks a database containing a trigger, stored
+// routines and an event. ssbak does not include those in a snapshot, so it must
+// say so when saving, and the tables, rows and views must still restore.
+func TestRoundTripWithObjects(t *testing.T) {
+	runScenario(t, loadDBConfig(t), scenario{
+		seeds:          []string{"objects.sql"},
+		wantSaveOutput: "Warning: the database contains 1 trigger, 2 stored routines, 1 event.",
+	})
 }
 
 // TestRoundTripLargeData covers many rows (split across INSERT statements) and
@@ -307,7 +319,10 @@ func runScenario(t *testing.T, cfg dbConfig, sc scenario) {
 
 	// Save.
 	sspak := filepath.Join(t.TempDir(), "backup.sspak")
-	ssbak(t, append(append(append([]string{"save", "--verbose"}, flags...), sc.saveFlags...), site, sspak)...)
+	saveOut := ssbak(t, append(append(append([]string{"save", "--verbose"}, flags...), sc.saveFlags...), site, sspak)...)
+	if sc.wantSaveOutput != "" {
+		assert.Contains(t, saveOut, sc.wantSaveOutput)
+	}
 
 	ext := "gz"
 	if slices.Contains(sc.saveFlags, "--zstd") {
@@ -584,6 +599,15 @@ func fingerprintDB(t *testing.T, db *sql.DB, name string) string {
 		FROM information_schema.tables WHERE table_schema = '%s' AND table_type = 'BASE TABLE'
 		ORDER BY table_name`, name))
 
+	fingerprintData(t, db, name, &b)
+
+	return b.String()
+}
+
+// fingerprintData appends every row of every table and view in the database.
+func fingerprintData(t *testing.T, db *sql.DB, name string, b *strings.Builder) {
+	t.Helper()
+
 	// Data for every table and view.
 	tables := queryRows(t, db, fmt.Sprintf(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = '%s' AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_name`, name))
@@ -618,7 +642,7 @@ func fingerprintDB(t *testing.T, db *sql.DB, name string) string {
 			order = strings.Join(keys, ", ")
 		}
 
-		fmt.Fprintf(&b, "### data: %s\n", table)
+		fmt.Fprintf(b, "### data: %s\n", table)
 
 		rows := queryRows(t, db, fmt.Sprintf("SELECT %s FROM `%s` ORDER BY %s",
 			strings.Join(names, ", "), table, order))
@@ -633,6 +657,4 @@ func fingerprintDB(t *testing.T, db *sql.DB, name string) string {
 			b.WriteString("\n")
 		}
 	}
-
-	return b.String()
 }
