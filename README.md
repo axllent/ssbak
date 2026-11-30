@@ -69,6 +69,15 @@ curl -sL https://github.com/axllent/ssbak/releases/latest/download/ssbak_linux_a
 
 To install & compile SSBak from source: `go install github.com/axllent/ssbak@latest` (Go required).
 
+## Supported databases
+
+SSBak aims to make snapshots portable between MySQL and MariaDB and between
+versions, so a `.sspak` saved from one server can be restored to another.
+
+The test suite (see the GitHub Actions workflow) runs against MySQL 8.4 and 9.7
+and MariaDB 10.11, 11.4, 11.8 and 12.3, including saving on each of these and
+restoring on each of the others. Other versions may work but are not tested.
+
 ## Environment settings
 
 SSBak automatically tries to parse either a `.env` or a `_ss_environment.php` in your webroot to detect the database settings. You can however export (or override) any of the following values by exporting them first in your shell:
@@ -100,6 +109,8 @@ ssbak load website.sspak . --assets-dir /path/to/shared/assets
 Although SSBak is designed as a drop-in replacement for SSPak, there are a few differences:
 
 - SSBak currently only supports MySQL/MariaDB databases.
+- SSBak does not translate SQL between database engines. A snapshot is restored with the table definitions the source server produced, so a difference in what the two servers accept can stop a restore. The most common is the default collation of a table (for example MySQL's `utf8mb4_0900_ai_ci` is not available on older MariaDB), so tables should use an explicit collation, as Silverstripe 6 does by default.
+- Triggers, stored routines and events are not included in a snapshot. `ssbak save` prints a warning if the database has any.
 - SSBak is written in Go which does not have any PHP-parsing capabilities (it uses regular expressions to extract the config). For all database dump & restore operations it requires either a `.env` or a `_ss_environment.php` file containing `SS_DATABASE_SERVER`, `SS_DATABASE_USERNAME`, `SS_DATABASE_PASSWORD` & `SS_DATABASE_NAME` in the **root** or parent directory of your website folder. You can however also export the required variables (see [Environment settings](#environment-settings)).
 - It does not support remote ssh storage, `git-remote` / `install`, or CSV import/export features from SSPak.
 
