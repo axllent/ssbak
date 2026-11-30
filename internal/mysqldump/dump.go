@@ -50,6 +50,10 @@ type Table struct {
 	rows     *sql.Rows
 	values   []any
 	finished bool
+
+	// columnsEsc is the quoted, comma separated list of insertable columns. It is empty
+	// when the table has no generated columns, in which case SELECT * and INSERT without a column list are used.
+	columnsEsc string
 }
 
 // tableView is the data the table template renders.
@@ -569,8 +573,16 @@ func (table *Table) Init(ctx context.Context) (err error) {
 		}
 	}()
 
-	// Identifiers cannot be bound as query parameters; a dump needs every column.
+	err = table.loadInsertableColumns(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Identifiers cannot be bound as query parameters; a dump needs every insertable column.
 	selectQuery := "SELECT * FROM " + table.NameEsc() //nolint:gosec,unqueryvet // table name comes from SHOW TABLES
+	if table.columnsEsc != "" {
+		selectQuery = "SELECT " + table.columnsEsc + " FROM " + table.NameEsc() //nolint:gosec // identifiers are quoted
+	}
 
 	//nolint:rowserrcheck // rows are iterated and closed in Next, or in Init on failure
 	table.rows, err = table.data.tx.QueryContext(ctx, selectQuery)
@@ -605,6 +617,71 @@ func (table *Table) Init(ctx context.Context) (err error) {
 	}
 
 	return nil
+}
+
+// loadInsertableColumns sets columnsEsc when the table has generated (STORED or VIRTUAL) columns.
+// MySQL and MariaDB reject explicit values for those columns, so they must be left out of the dump.
+func (table *Table) loadInsertableColumns(ctx context.Context) error {
+	table.columnsEsc = ""
+
+	if table.IsView {
+		return nil
+	}
+
+	rows, err := table.data.tx.QueryContext(
+		ctx,
+		"SELECT column_name, extra FROM information_schema.columns "+
+			"WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position",
+		table.Name,
+	)
+	if err != nil {
+		return fmt.Errorf("get columns of table %s: %w", table.Name, err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var (
+		names     []string
+		generated bool
+	)
+
+	for rows.Next() {
+		var name, extra sql.NullString
+
+		err = rows.Scan(&name, &extra)
+		if err != nil {
+			return fmt.Errorf("scan columns of table %s: %w", table.Name, err)
+		}
+
+		if isGeneratedColumn(extra.String) {
+			generated = true
+
+			continue
+		}
+
+		names = append(names, quoteIdent(name.String))
+	}
+
+	err = rows.Err()
+	if err != nil {
+		return fmt.Errorf("iterate columns of table %s: %w", table.Name, err)
+	}
+
+	// Without generated columns keep the original output. If every column is generated there is nothing to insert.
+	if generated && len(names) > 0 {
+		table.columnsEsc = strings.Join(names, ",")
+	}
+
+	return nil
+}
+
+// isGeneratedColumn reports whether the EXTRA value of information_schema.columns marks a STORED or VIRTUAL
+// generated column. It must not match DEFAULT_GENERATED, which MySQL 8 reports for ordinary writable columns with an
+// expression default (DEFAULT CURRENT_TIMESTAMP, ON UPDATE CURRENT_TIMESTAMP or DEFAULT (expr)).
+func isGeneratedColumn(extra string) bool {
+	extra = strings.ToUpper(extra)
+
+	return strings.Contains(extra, "STORED GENERATED") || strings.Contains(extra, "VIRTUAL GENERATED")
 }
 
 // scanTargetType picks the Go type a column is scanned into.
@@ -738,7 +815,11 @@ func (table *Table) Stream(ctx context.Context) <-chan string {
 			}
 
 			if insert.Len() == 0 {
-				fmt.Fprintf(&insert, "INSERT INTO %s VALUES ", table.NameEsc())
+				if table.columnsEsc != "" {
+					fmt.Fprintf(&insert, "INSERT INTO %s (%s) VALUES ", table.NameEsc(), table.columnsEsc)
+				} else {
+					fmt.Fprintf(&insert, "INSERT INTO %s VALUES ", table.NameEsc())
+				}
 			} else {
 				insert.WriteString(",")
 			}

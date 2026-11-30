@@ -38,6 +38,12 @@ var integrationSchema = []string{
 	"CREATE TABLE bulk (" +
 		"id INT NOT NULL AUTO_INCREMENT PRIMARY KEY," +
 		"label VARCHAR(200) NOT NULL)",
+	"CREATE TABLE generated_cols (" +
+		"id INT NOT NULL PRIMARY KEY," +
+		"name VARCHAR(50) NOT NULL," +
+		"is_empty TINYINT(1) GENERATED ALWAYS AS (name = '') STORED," +
+		"name_len INT GENERATED ALWAYS AS (CHAR_LENGTH(name)) VIRTUAL)",
+	"INSERT INTO generated_cols (id, name) VALUES (1, 'abc'), (2, '')",
 	"CREATE VIEW labelled_items AS SELECT id, label FROM items WHERE label IS NOT NULL",
 	// Sorts before the table it reads, so the dump must write views after tables.
 	"CREATE VIEW a_items AS SELECT id, qty FROM items",
@@ -218,6 +224,7 @@ func TestIntegration_RoundTrip(t *testing.T) {
 			for _, query := range []string{
 				"SELECT * FROM items ORDER BY id",
 				"SELECT * FROM bulk ORDER BY id",
+				"SELECT * FROM generated_cols ORDER BY id",
 				"SELECT * FROM labelled_items ORDER BY id",
 				"SELECT * FROM a_items ORDER BY id",
 				"SELECT * FROM `back``tick` ORDER BY id",

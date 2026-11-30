@@ -192,7 +192,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 func TestRoundTripTypes(t *testing.T) {
 	cfg := loadDBConfig(t)
 
-	for _, name := range []string{"numeric", "temporal", "text_binary", "bit", "json", "spatial"} {
+	for _, name := range []string{"numeric", "temporal", "text_binary", "bit", "json", "spatial", "generated", "defaults"} {
 		t.Run(name, func(t *testing.T) {
 			runScenario(t, cfg, scenario{seeds: []string{"types_" + name + ".sql"}})
 		})

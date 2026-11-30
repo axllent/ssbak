@@ -315,13 +315,23 @@ func newTable(tb testing.TB, rows *sqlmock.Rows) (*mysqldump.Data, sqlmock.Sqlmo
 	data, mock := newMockData(tb)
 
 	expectTableType(mock, testSchema, "t", "BASE TABLE")
-	mock.ExpectQuery(selectAll("t")).WillReturnRows(rows)
+	expectSelectAll(mock, "t").WillReturnRows(rows)
 
 	table, err := data.CreateTable(tb.Context(), testSchema, "t")
 	require.NoError(tb, err)
 
 	return data, mock, table
 }
+
+// expectSelectAll expects the column lookup (no generated columns) followed by the table SELECT.
+func expectSelectAll(mock sqlmock.Sqlmock, name string) *sqlmock.ExpectedQuery {
+	mock.ExpectQuery(columnsQuery).WithArgs(strings.ReplaceAll(name, "``", "`")).
+		WillReturnRows(sqlmock.NewRows([]string{"column_name", "extra"}))
+
+	return mock.ExpectQuery(selectAll(name))
+}
+
+const columnsQuery = "^SELECT column_name, extra FROM information_schema.columns"
 
 func selectAll(name string) string {
 	return "^SELECT \\* FROM `" + name + "`$"
@@ -439,7 +449,7 @@ func expectDumpBody(mock sqlmock.Sqlmock, opts dumpOpts) {
 		expectShowCreate(mock, spec)
 
 		if !spec.view {
-			mock.ExpectQuery(selectAll(spec.name)).WillReturnRows(tableRows())
+			expectSelectAll(mock, spec.name).WillReturnRows(tableRows())
 		}
 	}
 
@@ -647,7 +657,7 @@ func TestData_Dump_Errors(t *testing.T) {
 				expectPrelude(mock, "Test_Table")
 				expectTableType(mock, testSchema, "Test_Table", "BASE TABLE")
 				expectShowCreate(mock, fixtureTable)
-				mock.ExpectQuery(selectAll("Test_Table")).WillReturnError(errBoom)
+				expectSelectAll(mock, "Test_Table").WillReturnError(errBoom)
 				mock.ExpectRollback()
 			},
 			wantIs: errBoom,
@@ -659,7 +669,7 @@ func TestData_Dump_Errors(t *testing.T) {
 				expectPrelude(mock, "Test_Table")
 				expectTableType(mock, testSchema, "Test_Table", "BASE TABLE")
 				expectShowCreate(mock, fixtureTable)
-				mock.ExpectQuery(selectAll("Test_Table")).WillReturnRows(sqlmock.NewRows([]string{}))
+				expectSelectAll(mock, "Test_Table").WillReturnRows(sqlmock.NewRows([]string{}))
 				mock.ExpectRollback()
 			},
 			wantMsg: "no columns in table",
@@ -733,7 +743,7 @@ func TestData_Dump_QuotesBackticks(t *testing.T) {
 	expectTableType(mock, dbName, table, "BASE TABLE")
 	mock.ExpectQuery("^" + regexp.QuoteMeta("SHOW CREATE TABLE `a``b`") + "$").
 		WillReturnRows(sqlmock.NewRows([]string{"Table", "Create Table"}).AddRow(table, "CREATE TABLE `a``b` (`id` int)"))
-	mock.ExpectQuery(selectAll("a``b")).
+	expectSelectAll(mock, "a``b").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("1"))
 	mock.ExpectExec(sqlUnlock).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
@@ -786,7 +796,7 @@ func TestData_Dump_RowIterationError(t *testing.T) {
 	expectPrelude(mock, "Test_Table")
 	expectTableType(mock, testSchema, "Test_Table", "BASE TABLE")
 	expectShowCreate(mock, fixtureTable)
-	mock.ExpectQuery(selectAll("Test_Table")).WillReturnRows(rows)
+	expectSelectAll(mock, "Test_Table").WillReturnRows(rows)
 	mock.ExpectRollback()
 
 	var buf bytes.Buffer
@@ -837,7 +847,7 @@ func TestData_WriteTable(t *testing.T) {
 			expectShowCreate(mock, tt.spec)
 
 			if !tt.spec.view {
-				mock.ExpectQuery(selectAll(tt.spec.name)).WillReturnRows(tableRows())
+				expectSelectAll(mock, tt.spec.name).WillReturnRows(tableRows())
 			}
 
 			var buf bytes.Buffer
@@ -864,7 +874,7 @@ func TestData_WriteTable_WriteError(t *testing.T) {
 
 	expectTableType(mock, testSchema, "Test_Table", "BASE TABLE")
 	expectShowCreate(mock, fixtureTable)
-	mock.ExpectQuery(selectAll("Test_Table")).WillReturnRows(newManyRows())
+	expectSelectAll(mock, "Test_Table").WillReturnRows(newManyRows())
 
 	data.Out = failingWriter{}
 	data.MaxAllowedPacket = smallPacket
@@ -1277,7 +1287,7 @@ func TestTable_Init(t *testing.T) {
 		t.Parallel()
 
 		data, mock := newMockData(t)
-		mock.ExpectQuery(selectAll("t")).WillReturnRows(sqlmock.NewRows([]string{})).RowsWillBeClosed()
+		expectSelectAll(mock, "t").WillReturnRows(sqlmock.NewRows([]string{})).RowsWillBeClosed()
 
 		table := &mysqldump.Table{Name: "t"}
 		table.SetData(data)
@@ -1290,7 +1300,7 @@ func TestTable_Init(t *testing.T) {
 		t.Parallel()
 
 		data, mock := newMockData(t)
-		mock.ExpectQuery(selectAll("t")).WillReturnError(errBoom)
+		expectSelectAll(mock, "t").WillReturnError(errBoom)
 
 		table := &mysqldump.Table{Name: "t"}
 		table.SetData(data)
@@ -1305,7 +1315,7 @@ func TestTable_Init(t *testing.T) {
 		t.Parallel()
 
 		data, mock := newMockData(t)
-		mock.ExpectQuery(selectAll("t")).WillReturnRows(sqlmock.NewRows([]string{})).RowsWillBeClosed()
+		expectSelectAll(mock, "t").WillReturnRows(sqlmock.NewRows([]string{})).RowsWillBeClosed()
 
 		table := &mysqldump.Table{Name: "t"}
 		table.SetData(data)
@@ -1319,7 +1329,7 @@ func TestTable_Init(t *testing.T) {
 		t.Parallel()
 
 		data, mock := newMockData(t)
-		mock.ExpectQuery(selectAll("t")).WillReturnRows(stringRows("a"))
+		expectSelectAll(mock, "t").WillReturnRows(stringRows("a"))
 
 		table := &mysqldump.Table{Name: "t"}
 		table.SetData(data)
@@ -1349,7 +1359,7 @@ func TestTable_Next(t *testing.T) {
 		expectTableType(mock, testSchema, "t", "BASE TABLE")
 
 		rows := sqlmock.NewRowsWithColumnDefinition(sqlmock.NewColumn("c").OfType("INT", int64(0))).AddRow("abc")
-		mock.ExpectQuery(selectAll("t")).WillReturnRows(rows).RowsWillBeClosed()
+		expectSelectAll(mock, "t").WillReturnRows(rows).RowsWillBeClosed()
 
 		table, err := data.CreateTable(t.Context(), testSchema, "t")
 		require.NoError(t, err)
@@ -1365,7 +1375,7 @@ func TestTable_Next(t *testing.T) {
 		t.Parallel()
 
 		data, mock := newMockData(t)
-		mock.ExpectQuery(selectAll("t")).WillReturnError(errBoom)
+		expectSelectAll(mock, "t").WillReturnError(errBoom)
 
 		table := &mysqldump.Table{Name: "t"}
 		table.SetData(data)
@@ -1378,7 +1388,7 @@ func TestTable_Next(t *testing.T) {
 		t.Parallel()
 
 		data, mock := newMockData(t)
-		mock.ExpectQuery(selectAll("t")).WillReturnRows(sqlmock.NewRows([]string{})).RowsWillBeClosed()
+		expectSelectAll(mock, "t").WillReturnRows(sqlmock.NewRows([]string{})).RowsWillBeClosed()
 
 		table := &mysqldump.Table{Name: "t"}
 		table.SetData(data)
@@ -1683,4 +1693,46 @@ func BenchmarkTable_RowBuffer(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestTable_Stream_SkipsGeneratedColumns(t *testing.T) {
+	t.Parallel()
+
+	data, mock := newMockData(t)
+	data.MaxAllowedPacket = 4096
+
+	expectTableType(mock, testSchema, "t", "BASE TABLE")
+	mock.ExpectQuery(columnsQuery).WithArgs("t").WillReturnRows(
+		sqlmock.NewRows([]string{"column_name", "extra"}).
+			AddRow("id", "auto_increment").
+			AddRow("name", "").
+			// MySQL 8 marks ordinary columns with an expression default as DEFAULT_GENERATED. They hold real
+			// data and must stay in the dump.
+			AddRow("created", "DEFAULT_GENERATED").
+			AddRow("updated", "DEFAULT_GENERATED on update CURRENT_TIMESTAMP").
+			AddRow("changed", "on update current_timestamp()").
+			AddRow("is_folder", "STORED GENERATED").
+			AddRow("upper_name", "VIRTUAL GENERATED"),
+	)
+	mock.ExpectQuery("^SELECT `id`,`name`,`created`,`updated`,`changed` FROM `t`$").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "created", "updated", "changed"}).
+			AddRow(1, "a", "2001-02-03 04:05:06", "2002-03-04 05:06:07", "2003-04-05 06:07:08").
+			AddRow(2, "b", "2001-02-03 04:05:06", "2002-03-04 05:06:07", "2003-04-05 06:07:08"))
+
+	table, err := data.CreateTable(t.Context(), testSchema, "t")
+	require.NoError(t, err)
+
+	table.SetData(data)
+	require.NoError(t, table.Init(t.Context()))
+
+	var statements []string
+	for s := range table.Stream(t.Context()) {
+		statements = append(statements, s)
+	}
+
+	require.NoError(t, table.Err)
+	require.Equal(t, []string{"INSERT INTO `t` (`id`,`name`,`created`,`updated`,`changed`) VALUES " +
+		"('1','a','2001-02-03 04:05:06','2002-03-04 05:06:07','2003-04-05 06:07:08')," +
+		"('2','b','2001-02-03 04:05:06','2002-03-04 05:06:07','2003-04-05 06:07:08');"}, statements)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
