@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/app"
 )
 
 // IsFile returns if a path is a file

@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/app"
 	"github.com/spf13/cobra"
 )
 

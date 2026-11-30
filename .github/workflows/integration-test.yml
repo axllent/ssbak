@@ -10,22 +10,44 @@ jobs:
     uses: ./.github/workflows/unit-tests.yml
 
   integration-tests:
-    name: Integration tests (MariaDB)
+    name: Integration tests (${{ matrix.name }})
     needs: unit-tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL 8.4
+            image: mysql:8.4
+            health_cmd: mysqladmin ping -h 127.0.0.1 -proot
+          - name: MySQL 9.7
+            image: mysql:9.7
+            health_cmd: mysqladmin ping -h 127.0.0.1 -proot
+          - name: MariaDB 10.11
+            image: mariadb:10.11
+            health_cmd: healthcheck.sh --connect --innodb_initialized
+          - name: MariaDB 11.4
+            image: mariadb:11.4
+            health_cmd: healthcheck.sh --connect --innodb_initialized
+          - name: MariaDB 11.8
+            image: mariadb:11.8
+            health_cmd: healthcheck.sh --connect --innodb_initialized
+          - name: MariaDB 12.3
+            image: mariadb:12.3
+            health_cmd: healthcheck.sh --connect --innodb_initialized
     services:
-      mariadb:
-        image: mariadb:11
+      db:
+        image: ${{ matrix.image }}
         env:
-          MARIADB_ROOT_PASSWORD: root
-          MARIADB_DATABASE: ssbak_test
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: ssbak_test
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-cmd="${{ matrix.health_cmd }}"
           --health-interval=5s
           --health-timeout=5s
-          --health-retries=10
+          --health-retries=20
     env:
       TEST_DB_HOST: 127.0.0.1
       TEST_DB_PORT: "3306"
@@ -50,17 +72,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: MySQL 8.0
-            image: mysql:8.0
-            health_cmd: mysqladmin ping -h 127.0.0.1 -proot
           - name: MySQL 8.4
             image: mysql:8.4
+            health_cmd: mysqladmin ping -h 127.0.0.1 -proot
+          - name: MySQL 9.7
+            image: mysql:9.7
             health_cmd: mysqladmin ping -h 127.0.0.1 -proot
           - name: MariaDB 10.11
             image: mariadb:10.11
             health_cmd: healthcheck.sh --connect --innodb_initialized
-          - name: MariaDB 11
-            image: mariadb:11
+          - name: MariaDB 11.4
+            image: mariadb:11.4
+            health_cmd: healthcheck.sh --connect --innodb_initialized
+          - name: MariaDB 11.8
+            image: mariadb:11.8
+            health_cmd: healthcheck.sh --connect --innodb_initialized
+          - name: MariaDB 12.3
+            image: mariadb:12.3
             health_cmd: healthcheck.sh --connect --innodb_initialized
     services:
       db:
@@ -89,3 +117,89 @@ jobs:
 
       - name: Run e2e tests
         run: go test -v -count=1 -tags e2e ./e2e/
+
+  cross-server-tests:
+    name: Cross-server save and load
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    services:
+      db1:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      db2:
+        image: mysql:9.7
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      db3:
+        image: mariadb:10.11
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3308:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      db4:
+        image: mariadb:11.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3309:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      db5:
+        image: mariadb:11.8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3310:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      db6:
+        image: mariadb:12.3
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3311:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      TEST_DB_USER: root
+      TEST_DB_PASS: root
+      TEST_DB_NAME: ssbak_cross
+      TEST_DB_SERVERS: MySQL 8.4=127.0.0.1:3306,MySQL 9.7=127.0.0.1:3307,MariaDB 10.11=127.0.0.1:3308,MariaDB 11.4=127.0.0.1:3309,MariaDB 11.8=127.0.0.1:3310,MariaDB 12.3=127.0.0.1:3311
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Save on every server and load on every other
+        run: go test -v -count=1 -tags e2e ./e2e/ -run TestCrossServer

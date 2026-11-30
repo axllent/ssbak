@@ -9,7 +9,7 @@ import (
 	"path"
 	"path/filepath"
 
-	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/app"
 	"github.com/axllent/ssbak/internal/utils"
 )
 

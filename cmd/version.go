@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/axllent/ghru/v2"
-	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/app"
 	"github.com/spf13/cobra"
 )
 

@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aliakseiz/go-mysqldump/v2"
-	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/app"
+	"github.com/axllent/ssbak/internal/mysqldump"
 	"github.com/axllent/ssbak/internal/utils"
 	"github.com/go-sql-driver/mysql"
 	"github.com/klauspost/compress/zstd"
@@ -62,6 +62,10 @@ func (f *File) AddDatabase() error {
 
 	defer func() { _ = db.Close() }()
 
+	if msg := unsavedObjectsWarning(context.Background(), db); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+
 	var compressor io.WriteCloser
 	if UseZSTD {
 		compressor, err = zstd.NewWriter(file)
@@ -101,6 +105,49 @@ func (f *File) AddDatabase() error {
 	app.Log(fmt.Sprintf("Wrote %s (%s)", f.DatabaseFile, utils.ByteToHr(outSize)))
 
 	return nil
+}
+
+// unsavedObjectsWarning returns a warning when the database has triggers, stored routines or events, which ssbak
+// does not include in a snapshot. It returns an empty string when there are none. The check is best effort and
+// never stops a save: if the counts cannot be read, no warning is given.
+func unsavedObjectsWarning(ctx context.Context, db *sql.DB) string {
+	var triggers, routines, events int
+
+	err := db.QueryRowContext(ctx, "SELECT "+
+		"(SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()), "+
+		"(SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE()), "+
+		"(SELECT COUNT(*) FROM information_schema.events WHERE event_schema = DATABASE())",
+	).Scan(&triggers, &routines, &events)
+	if err != nil {
+		app.Log(fmt.Sprintf("could not check for triggers, routines and events: %s", err.Error()))
+
+		return ""
+	}
+
+	var found []string
+
+	for _, item := range []struct {
+		count            int
+		singular, plural string
+	}{
+		{triggers, "trigger", "triggers"},
+		{routines, "stored routine", "stored routines"},
+		{events, "event", "events"},
+	} {
+		switch {
+		case item.count == 1:
+			found = append(found, "1 "+item.singular)
+		case item.count > 1:
+			found = append(found, fmt.Sprintf("%d %s", item.count, item.plural))
+		}
+	}
+
+	if len(found) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("Warning: the database contains %s. ssbak does not include triggers, stored routines or "+
+		"events in a snapshot, so they will not be restored.", strings.Join(found, ", "))
 }
 
 // AddDatabaseFromFile compresses an existing SQL file into the temp folder using
