@@ -599,6 +599,15 @@ func fingerprintDB(t *testing.T, db *sql.DB, name string) string {
 		FROM information_schema.tables WHERE table_schema = '%s' AND table_type = 'BASE TABLE'
 		ORDER BY table_name`, name))
 
+	fingerprintData(t, db, name, &b)
+
+	return b.String()
+}
+
+// fingerprintData appends every row of every table and view in the database.
+func fingerprintData(t *testing.T, db *sql.DB, name string, b *strings.Builder) {
+	t.Helper()
+
 	// Data for every table and view.
 	tables := queryRows(t, db, fmt.Sprintf(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = '%s' AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_name`, name))
@@ -633,7 +642,7 @@ func fingerprintDB(t *testing.T, db *sql.DB, name string) string {
 			order = strings.Join(keys, ", ")
 		}
 
-		fmt.Fprintf(&b, "### data: %s\n", table)
+		fmt.Fprintf(b, "### data: %s\n", table)
 
 		rows := queryRows(t, db, fmt.Sprintf("SELECT %s FROM `%s` ORDER BY %s",
 			strings.Join(names, ", "), table, order))
@@ -648,6 +657,4 @@ func fingerprintDB(t *testing.T, db *sql.DB, name string) string {
 			b.WriteString("\n")
 		}
 	}
-
-	return b.String()
 }
