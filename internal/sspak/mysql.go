@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/axllent/ssbak/app"
+	"github.com/axllent/ssbak/internal/app"
 	"github.com/axllent/ssbak/internal/mysqldump"
 	"github.com/axllent/ssbak/internal/utils"
 	"github.com/go-sql-driver/mysql"
