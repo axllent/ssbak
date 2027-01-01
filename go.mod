@@ -7,7 +7,7 @@ require (
 	github.com/axllent/ghru/v2 v2.3.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/joho/godotenv v1.5.1
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/goleak v1.3.0
